@@ -1,6 +1,9 @@
-
 package com.phonerescue.app
-
+import android.app.AlertDialog
+import android.graphics.BitmapFactory
+import android.widget.ImageView
+import android.view.ViewGroup
+import android.webkit.MimeTypeMap
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -800,31 +803,133 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun previewTrashedItem(item: RecoveryItem) {
-        val uri = item.uri
-
-        if (uri == null) {
-            Toast.makeText(this, "File location unavailable.", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        try {
-            val mime = if (item.kind.contains("/")) item.kind else "*/*"
-
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, mime)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-
-            startActivity(Intent.createChooser(intent, "Open file"))
-        } catch (e: Exception) {
-            Toast.makeText(
-                this,
-                "Preview unavailable. Try restoring the file first.",
-                Toast.LENGTH_LONG
-            ).show()
-        }
+   
+private fun previewTrashedItem(item: RecoveryItem) {
+    val uri = item.uri ?: run {
+        Toast.makeText(
+            this,
+            "File location unavailable.",
+            Toast.LENGTH_LONG
+        ).show()
+        return
     }
+
+    if (item.kind.startsWith("image/", true)) {
+        status.text = "Loading photo preview..."
+
+        executor.execute {
+            try {
+                val bounds = BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                }
+
+                contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                } ?: throw Exception("File cannot be read")
+
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = calculateSampleSize(
+                        bounds.outWidth,
+                        bounds.outHeight,
+                        1400,
+                        1400
+                    )
+                }
+
+                val bitmap = contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, options)
+                } ?: throw Exception("Could not decode image")
+
+                runOnUiThread {
+                    val image = ImageView(this).apply {
+                        setImageBitmap(bitmap)
+                        adjustViewBounds = true
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        setBackgroundColor(Color.BLACK)
+                    }
+
+                    val container = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(8), dp(8), dp(8), dp(8))
+                        addView(
+                            image,
+                            LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                dp(420)
+                            )
+                        )
+                    }
+
+                    AlertDialog.Builder(this)
+                        .setTitle(item.name)
+                        .setView(container)
+                        .setPositiveButton("Close", null)
+                        .show()
+
+                    status.text = "Photo preview loaded."
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    status.text = "Photo cannot be read."
+                    Toast.makeText(
+                        this,
+                        "Restore the file first if it is still in Trash.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+
+        return
+    }
+
+    // Other file types use an external compatible application.
+    try {
+        val extension = item.name.substringAfterLast(
+            ".",
+            ""
+        )
+
+        val mime = if (item.kind.contains("/")) {
+            item.kind
+        } else {
+            MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(extension)
+                ?: "*/*"
+        }
+
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+
+        startActivity(Intent.createChooser(intent, "Open file"))
+    } catch (e: Exception) {
+        Toast.makeText(
+            this,
+            "No compatible application found. Restore the file first.",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+}
+
+private fun calculateSampleSize(
+    width: Int,
+    height: Int,
+    maxWidth: Int,
+    maxHeight: Int
+): Int {
+    var sample = 1
+
+    while (
+        width / (sample * 2) >= maxWidth &&
+        height / (sample * 2) >= maxHeight
+    ) {
+        sample *= 2
+    }
+
+    return sample
+}
 
     private fun restoreTrashedItem(item: RecoveryItem) {
         val uri = item.uri
