@@ -524,52 +524,72 @@ private fun restoreTrashedItem(item: RecoveryItem) {
         startActivityForResult(intent, createExport)
     }
 
-    @Deprecated("Activity result API kept simple for starter")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != RESULT_OK || data == null) return
-        when (requestCode) {
-          restoreRequest -> {
-    if (resultCode == RESULT_OK) {
-        Toast.makeText(
-            this,
-            "Restore approved. Refreshing results...",
-            Toast.LENGTH_LONG
-        ).show()
+   
+@Deprecated("Activity result API kept simple for starter")
+override fun onActivityResult(
+    requestCode: Int,
+    resultCode: Int,
+    data: Intent?
+) {
+    super.onActivityResult(requestCode, resultCode, data)
 
-        startDeletedMediaScan()
-    } else {
-        Toast.makeText(
-            this,
-            "Restore was cancelled.",
-            Toast.LENGTH_LONG
-        ).show()
+    // Handle Restore separately because Android may return no data Intent.
+    if (requestCode == restoreRequest) {
+        if (resultCode == RESULT_OK) {
+            Toast.makeText(
+                this,
+                "Restore approved. Refreshing results...",
+                Toast.LENGTH_LONG
+            ).show()
+            startDeletedMediaScan()
+        } else {
+            Toast.makeText(
+                this,
+                "Restore was cancelled.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        return
     }
-}
-            pickImage -> {
-                val uri = data.data ?: return
-                try {
-                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                } catch (_: SecurityException) { }
-                runCarver(uri)
+
+    if (resultCode != RESULT_OK || data == null) return
+
+    when (requestCode) {
+        pickImage -> {
+            val uri = data.data ?: return
+            try {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: SecurityException) {
             }
-            pickBackup -> {
-                status.text = "Folder selected. Backup parsing is not included yet; encrypted app backups cannot be decrypted by this tool."
-            }
-            createExport -> {
-                val file = pendingExport ?: return
-                val destination = data.data ?: return
-                try {
-                    contentResolver.openOutputStream(destination).use { output ->
-                        file.inputStream().use { input -> if (output != null) input.copyTo(output) }
+            runCarver(uri)
+        }
+
+        pickBackup -> {
+            status.text =
+                "Folder selected. Backup parsing is not included yet; encrypted app backups cannot be decrypted by this tool."
+        }
+
+        createExport -> {
+            val file = pendingExport ?: return
+            val destination = data.data ?: return
+
+            try {
+                contentResolver.openOutputStream(destination).use { output ->
+                    file.inputStream().use { input ->
+                        if (output != null) input.copyTo(output)
                     }
-                    status.text = "Exported ${file.name}"
-                } catch (e: Exception) {
-                    status.text = "Export failed: ${e.message}"
                 }
+                status.text = "Exported ${file.name}"
+            } catch (e: Exception) {
+                status.text = "Export failed: ${e.message}"
             }
         }
     }
+}
+
 
     private fun runCarver(uri: Uri) {
         runOnUiThread {
