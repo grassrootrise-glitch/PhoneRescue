@@ -1,5 +1,4 @@
 package com.phonerescue.app
-import android.os.Build
 import android.app.AlertDialog
 import android.graphics.BitmapFactory
 import android.widget.ImageView
