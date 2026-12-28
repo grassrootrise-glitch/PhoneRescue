@@ -5,7 +5,9 @@ import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.MediaStore
+import android.util.Log
 
 class MediaScanner(private val context: Context) {
 
@@ -34,7 +36,7 @@ class MediaScanner(private val context: Context) {
             results
         )
 
-        return results
+        return results.distinctBy { it.uri }
     }
 
     private fun scanCollection(
@@ -50,7 +52,7 @@ class MediaScanner(private val context: Context) {
             MediaStore.MediaColumns.IS_TRASHED
         )
 
-        val queryArgs = android.os.Bundle().apply {
+        val queryArgs = Bundle().apply {
             putInt(
                 MediaStore.QUERY_ARG_MATCH_TRASHED,
                 MediaStore.MATCH_ONLY
@@ -68,24 +70,48 @@ class MediaScanner(private val context: Context) {
                 val idColumn = cursor.getColumnIndexOrThrow(
                     MediaStore.MediaColumns._ID
                 )
+
                 val nameColumn = cursor.getColumnIndexOrThrow(
                     MediaStore.MediaColumns.DISPLAY_NAME
                 )
+
                 val sizeColumn = cursor.getColumnIndexOrThrow(
                     MediaStore.MediaColumns.SIZE
                 )
+
                 val mimeColumn = cursor.getColumnIndexOrThrow(
                     MediaStore.MediaColumns.MIME_TYPE
                 )
 
+                val trashedColumn = cursor.getColumnIndexOrThrow(
+                    MediaStore.MediaColumns.IS_TRASHED
+                )
+
                 while (cursor.moveToNext()) {
+
+                    // Independently verify that Android marks this
+                    // particular item as trashed.
+                    val isTrashed =
+                        cursor.getInt(trashedColumn) == 1
+
+                    if (!isTrashed) continue
+
                     val id = cursor.getLong(idColumn)
-                    val name = cursor.getString(nameColumn) ?: "Unknown"
-                    val size = cursor.getLong(sizeColumn)
-                    val mime = cursor.getString(mimeColumn) ?: kind
+
+                    val name =
+                        cursor.getString(nameColumn) ?: "Unknown"
+
+                    val size =
+                        cursor.getLong(sizeColumn)
+
+                    val mime =
+                        cursor.getString(mimeColumn) ?: kind
+
+                    if (id <= 0 || name.isBlank()) continue
 
                     val uri = ContentUris.withAppendedId(
-                        collection, id
+                        collection,
+                        id
                     )
 
                     results.add(
@@ -95,16 +121,17 @@ class MediaScanner(private val context: Context) {
                             source = RecoverySource.MEDIASTORE,
                             uri = uri,
                             length = size,
-                            confidence = "Trash candidate",
-                            note = "Android reports this item as trashed. Original file may still be accessible."
+                            confidence = "Android Trash verified",
+                            note = "Android MediaStore confirms this item is in Trash. Its contents have not yet been verified as readable."
                         )
                     )
                 }
             }
+
         } catch (e: Exception) {
-            android.util.Log.e(
+            Log.e(
                 "PhoneRescue",
-                "Trash scan failed for $kind",
+                "Failed to scan trashed $kind items",
                 e
             )
         }
