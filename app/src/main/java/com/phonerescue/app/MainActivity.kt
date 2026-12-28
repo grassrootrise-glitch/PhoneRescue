@@ -2,18 +2,28 @@ package com.phonerescue.app
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
-import android.widget.*
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
 import java.io.File
 import java.text.DecimalFormat
 import java.util.concurrent.Executors
 
+/** Modern, dependency-free PhoneRescue interface. Recovery actions remain deliberately honest. */
 class MainActivity : Activity() {
     private lateinit var status: TextView
-    private lateinit var list: LinearLayout
+    private lateinit var resultsList: LinearLayout
     private lateinit var rootStatus: TextView
+    private lateinit var resultCount: TextView
     private val executor = Executors.newSingleThreadExecutor()
     private val recovered = mutableListOf<RecoveryItem>()
     private val pickImage = 101
@@ -21,99 +31,229 @@ class MainActivity : Activity() {
     private val createExport = 103
     private var pendingExport: File? = null
 
+    private val navy = Color.rgb(13, 24, 48)
+    private val ink = Color.rgb(27, 39, 61)
+    private val muted = Color.rgb(111, 125, 148)
+    private val blue = Color.rgb(54, 105, 238)
+    private val pale = Color.rgb(242, 246, 252)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = navy
+        window.navigationBarColor = Color.WHITE
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         render()
         refreshRootStatus()
     }
 
     private fun render() {
-        val outer = LinearLayout(this).apply {
+        val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(28, 24, 28, 20)
-            setBackgroundColor(0xFFF5F7FB.toInt())
+            setBackgroundColor(pale)
         }
-        outer.addView(TextView(this).apply {
-            text = "PhoneRescue Pro"
-            textSize = 27f
-            setTextColor(0xFF17233C.toInt())
-            setTypeface(null, android.graphics.Typeface.BOLD)
-        })
-        outer.addView(TextView(this).apply {
-            text = "Recovery assistant • Android 15+"
-            textSize = 13f
-            setTextColor(0xFF596579.toInt())
-            setPadding(0, 4, 0, 14)
-        })
-        val warning = TextView(this).apply {
-            text = "Reality check: internal Android storage is normally encrypted. Root access does not automatically decrypt deleted files. Raw-image carving works only when the image contains readable, unencrypted file data; fragmented files may not be recoverable."
-            setTextColor(0xFF654A00.toInt())
-            setBackgroundColor(0xFFFFEFC2.toInt())
-            setPadding(14, 12, 14, 12)
-            textSize = 12f
+        val scroll = ScrollView(this).apply { clipToPadding = false }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(28))
         }
-        outer.addView(warning)
-        rootStatus = TextView(this).apply {
-            text = "Checking root access..."
-            textSize = 12f
-            setTextColor(0xFF33415A.toInt())
-            setPadding(0, 12, 0, 8)
-        }
-        outer.addView(rootStatus)
+        scroll.addView(content)
+        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        outer.addView(makeButton("Scan accessible media (not deleted-file scan)") { scanAccessibleMedia() })
-        outer.addView(makeButton("Carve files from a raw SD-card image") { chooseRawImage() })
-        outer.addView(makeButton("Inspect a backup / exported folder") { chooseBackup() })
-        outer.addView(makeButton("Export selected recovered files") { exportAllCarved() })
-
-        status = TextView(this).apply {
-            text = "Ready. Choose a scan method."
-            textSize = 13f
-            setTextColor(0xFF26354D.toInt())
-            setPadding(0, 12, 0, 8)
+        // Hero header
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(22), dp(20), dp(22))
+            background = rounded(navy, 24)
         }
-        outer.addView(status)
-        val scroll = ScrollView(this)
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(list)
-        outer.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        setContentView(outer)
+        val brandRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val mark = TextView(this).apply {
+            text = "PR"
+            textSize = 17f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = rounded(0xFF315FE0.toInt(), 14)
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+        }
+        brandRow.addView(mark)
+        val brandText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+        }
+        brandText.addView(label("PhoneRescue", 21f, Color.WHITE, true))
+        brandText.addView(label("SMART RECOVERY TOOLKIT", 10f, 0xFFB8C7E6.toInt(), true).apply { letterSpacing = 0.12f })
+        brandRow.addView(brandText, LinearLayout.LayoutParams(0, -2, 1f))
+        hero.addView(brandRow)
+        val tagline = label("Find what may still be recoverable.", 16f, Color.WHITE, true)
+        tagline.setPadding(0, dp(22), 0, dp(5))
+        hero.addView(tagline)
+        hero.addView(label("Scan accessible media or analyse a read-only SD-card image.", 12f, 0xFFD2DCF0.toInt(), false))
+        val rootPill = TextView(this).apply {
+            text = "Checking device access…"
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = rounded(0xFF263A61.toInt(), 30)
+        }
+        rootStatus = rootPill
+        val pillParams = LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(18) }
+        hero.addView(rootPill, pillParams)
+        content.addView(hero)
+
+        // Clear limitations notice
+        val notice = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(15), dp(13), dp(15), dp(13))
+            background = rounded(0xFFFFF3D8.toInt(), 16, 0xFFFFD98B.toInt())
+        }
+        val noticeTitle = label("Important recovery limitation", 13f, 0xFF704A00.toInt(), true)
+        notice.addView(noticeTitle)
+        val noticeBody = label(
+            "Android normally encrypts internal storage. This app cannot promise recovery of permanently deleted internal files. SD-card carving only works when readable data remains and may return incomplete files.",
+            11f, 0xFF795A24.toInt(), false
+        )
+        noticeBody.setPadding(0, dp(5), 0, 0)
+        notice.addView(noticeBody)
+        content.addView(notice, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
+
+        sectionTitle(content, "Recovery tools", "Choose what you want to examine")
+        actionCard(content, "01", "Scan accessible media", "List media Android currently allows this app to see", "OPEN MEDIA SCAN", blue) {
+            scanAccessibleMedia()
+        }
+        actionCard(content, "02", "Recover from SD-card image", "Carve possible photos, videos and documents from a raw image", "SELECT IMAGE", 0xFF087E75.toInt()) {
+            chooseRawImage()
+        }
+        actionCard(content, "03", "Inspect backup folder", "Select a folder to inspect; encrypted app backups are not decrypted", "CHOOSE FOLDER", 0xFF7352C7.toInt()) {
+            chooseBackup()
+        }
+
+        // Status / results panel
+        sectionTitle(content, "Scan activity", "Live progress and candidate files")
+        val statusCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            background = rounded(Color.WHITE, 18, 0xFFE3E9F2.toInt())
+        }
+        status = label("Ready. Choose a recovery tool above.", 13f, ink, true)
+        statusCard.addView(status)
+        resultCount = label("0 candidate files", 11f, muted, false).apply { setPadding(0, dp(8), 0, 0) }
+        statusCard.addView(resultCount)
+        content.addView(statusCard)
+
+        resultsList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(resultsList, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+
+        val export = Button(this).apply {
+            text = "Export recovered candidate"
+            isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            background = rounded(blue, 14)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setOnClickListener { exportAllCarved() }
+        }
+        content.addView(export, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(16) })
+        content.addView(label("PhoneRescue • Recovery results are candidates, not guaranteed restored files.", 10f, muted, false).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(18), 0, 0)
+        })
+
+        setContentView(page)
     }
 
-    private fun makeButton(label: String, action: () -> Unit): Button =
-        Button(this).apply {
-            text = label
-            isAllCaps = false
+    private fun sectionTitle(parent: LinearLayout, title: String, subtitle: String) {
+        val block = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(22), 0, dp(10))
+        }
+        block.addView(label(title, 18f, ink, true))
+        block.addView(label(subtitle, 11f, muted, false).apply { setPadding(0, dp(3), 0, 0) })
+        parent.addView(block)
+    }
+
+    private fun actionCard(parent: LinearLayout, number: String, title: String, detail: String, buttonText: String, accent: Int, action: () -> Unit) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(15), dp(16), dp(14))
+            background = rounded(Color.WHITE, 18, 0xFFE3E9F2.toInt())
+        }
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val badge = TextView(this).apply {
+            text = number
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(accent)
+            gravity = Gravity.CENTER
+            background = rounded(tint(accent, 0.88f), 10)
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(34))
+        }
+        top.addView(badge)
+        val heading = label(title, 15f, ink, true)
+        heading.setPadding(dp(11), 0, 0, 0)
+        top.addView(heading)
+        card.addView(top)
+        card.addView(label(detail, 11f, muted, false).apply { setPadding(0, dp(9), 0, dp(12)) })
+        val button = TextView(this).apply {
+            text = buttonText
+            textSize = 10f
+            setTypeface(null, Typeface.BOLD)
+            letterSpacing = 0.08f
+            setTextColor(accent)
+            gravity = Gravity.CENTER
+            background = rounded(tint(accent, 0.90f), 10)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
             setOnClickListener { action() }
         }
+        card.addView(button)
+        parent.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+    }
+
+    private fun label(textValue: String, size: Float, color: Int, bold: Boolean): TextView = TextView(this).apply {
+        text = textValue
+        textSize = size
+        setTextColor(color)
+        if (bold) setTypeface(null, Typeface.BOLD)
+    }
+
+    private fun rounded(color: Int, radius: Int, stroke: Int? = null): GradientDrawable = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+        if (stroke != null) setStroke(dp(1), stroke)
+    }
+
+    private fun tint(color: Int, amount: Float): Int {
+        val r = (Color.red(color) + (255 - Color.red(color)) * amount).toInt()
+        val g = (Color.green(color) + (255 - Color.green(color)) * amount).toInt()
+        val b = (Color.blue(color) + (255 - Color.blue(color)) * amount).toInt()
+        return Color.rgb(r, g, b)
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun refreshRootStatus() {
         executor.execute {
             val report = RootAccess.inspect()
             runOnUiThread {
-                rootStatus.text = if (report.rootAvailable)
-                    "Root: granted. ${report.explanation}"
-                else "Root: not granted. ${report.explanation}"
+                rootStatus.text = if (report.rootAvailable) "ROOT ACCESS DETECTED" else "ROOT NOT AVAILABLE • STANDARD ACCESS"
             }
         }
     }
 
     private fun chooseRawImage() {
-        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
         }
-        startActivityForResult(i, pickImage)
+        startActivityForResult(intent, pickImage)
     }
 
     private fun chooseBackup() {
-        val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-        startActivityForResult(i, pickBackup)
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), pickBackup)
     }
 
     private fun scanAccessibleMedia() {
-        status.text = "Use the earlier media scanner in the next release. This recovery build focuses on raw-image carving and safe export."
-        Toast.makeText(this, "Accessible media scan module is being integrated.", Toast.LENGTH_SHORT).show()
+        status.text = "This scan is not connected yet. It does not search permanently deleted files. Use the SD-card image tool for the implemented carving prototype."
+        Toast.makeText(this, "Accessible-media scanner is not implemented in this build.", Toast.LENGTH_LONG).show()
     }
 
     private fun exportAllCarved() {
@@ -124,12 +264,11 @@ class MainActivity : Activity() {
             Toast.makeText(this, "No carved files ready to export.", Toast.LENGTH_LONG).show()
             return
         }
-        val first = files.first()
-        pendingExport = first
+        pendingExport = files.first()
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
-            putExtra(Intent.EXTRA_TITLE, first.name)
+            putExtra(Intent.EXTRA_TITLE, files.first().name)
         }
         startActivityForResult(intent, createExport)
     }
@@ -141,7 +280,9 @@ class MainActivity : Activity() {
         when (requestCode) {
             pickImage -> {
                 val uri = data.data ?: return
-                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                try {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: SecurityException) { }
                 runCarver(uri)
             }
             pickBackup -> {
@@ -149,10 +290,10 @@ class MainActivity : Activity() {
             }
             createExport -> {
                 val file = pendingExport ?: return
-                val dest = data.data ?: return
+                val destination = data.data ?: return
                 try {
-                    contentResolver.openOutputStream(dest).use { out ->
-                        file.inputStream().use { input -> if (out != null) input.copyTo(out) }
+                    contentResolver.openOutputStream(destination).use { output ->
+                        file.inputStream().use { input -> if (output != null) input.copyTo(output) }
                     }
                     status.text = "Exported ${file.name}"
                 } catch (e: Exception) {
@@ -163,39 +304,50 @@ class MainActivity : Activity() {
     }
 
     private fun runCarver(uri: Uri) {
-        status.text = "Scanning raw image sequentially. Large images can take a long time..."
-        list.removeAllViews()
+        runOnUiThread {
+            status.text = "Scanning raw image… Large images may take some time."
+            resultsList.removeAllViews()
+            resultCount.text = "Scanning…"
+        }
         executor.execute {
             try {
-                val out = File(getExternalFilesDir(null), "PhoneRescueRecovered")
-                val items = SignatureCarver(this).carve(uri, out) { bytes ->
+                val output = File(getExternalFilesDir(null), "PhoneRescueRecovered")
+                val items = SignatureCarver(this).carve(uri, output) { bytes ->
                     if (bytes % (32L * 1024 * 1024) < 256 * 1024) {
-                        runOnUiThread { status.text = "Scanned ${human(bytes)}..." }
+                        runOnUiThread { status.text = "Scanned ${human(bytes)}…" }
                     }
                 }
                 recovered.clear()
                 recovered.addAll(items)
                 runOnUiThread {
-                    status.text = "Scan finished. Found ${items.size} signature candidates. Check each file; some may be incomplete or corrupt."
+                    status.text = "Scan finished. Review each candidate; some may be incomplete or corrupt."
+                    resultCount.text = "${items.size} candidate files found"
                     items.forEach { item ->
-                        val row = TextView(this).apply {
-                            text = "${item.name} • ${item.kind}\n${item.confidence}: ${item.note}"
-                            textSize = 12f
-                            setTextColor(0xFF26354D.toInt())
-                            setPadding(10, 12, 10, 12)
-                            setBackgroundColor(0xFFFFFFFF.toInt())
+                        val row = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(14), dp(12), dp(14), dp(12))
+                            background = rounded(Color.WHITE, 14, 0xFFE3E9F2.toInt())
                         }
-                        list.addView(row)
+                        row.addView(label(item.name, 13f, ink, true))
+                        row.addView(label("${item.kind} • ${item.confidence}", 10f, blue, true).apply { setPadding(0, dp(4), 0, 0) })
+                        row.addView(label(item.note, 10f, muted, false).apply { setPadding(0, dp(4), 0, 0) })
+                        resultsList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+                    }
+                    if (items.isEmpty()) {
+                        resultsList.addView(label("No file signatures were found in this image.", 12f, muted, false))
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread { status.text = "Scan failed: ${e.message}" }
+                runOnUiThread {
+                    status.text = "Scan failed: ${e.message}"
+                    resultCount.text = "Scan failed"
+                }
             }
         }
     }
 
-    private fun human(n: Long): String {
-        val mb = n / (1024.0 * 1024.0)
+    private fun human(bytes: Long): String {
+        val mb = bytes / (1024.0 * 1024.0)
         return "${DecimalFormat("#,##0.0").format(mb)} MB"
     }
 
