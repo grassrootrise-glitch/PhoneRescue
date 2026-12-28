@@ -1,5 +1,7 @@
 package com.phonerescue.app
-
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
@@ -29,6 +31,7 @@ class MainActivity : Activity() {
     private val pickImage = 101
     private val pickBackup = 102
     private val createExport = 103
+    private val mediaPermissionRequest = 201
     private var pendingExport: File? = null
 
     private val navy = Color.rgb(13, 24, 48)
@@ -251,10 +254,145 @@ class MainActivity : Activity() {
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), pickBackup)
     }
 
-    private fun scanAccessibleMedia() {
-        status.text = "This scan is not connected yet. It does not search permanently deleted files. Use the SD-card image tool for the implemented carving prototype."
-        Toast.makeText(this, "Accessible-media scanner is not implemented in this build.", Toast.LENGTH_LONG).show()
+   
+private fun scanAccessibleMedia() {
+    val permissions = when {
+        Build.VERSION.SDK_INT >= 34 -> arrayOf(
+            Manifest.permission.READ_MEDIA_IMAGES,
+            Manifest.permission.READ_MEDIA_VIDEO,
+            Manifest.permission.READ_MEDIA_AUDIO,
+            Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+        )
+
+        Build.VERSION.SDK_INT >= 33 -> arrayOf(
+            Manifest.permission.READ_MEDIA_IMAGES,
+            Manifest.permission.READ_MEDIA_VIDEO,
+            Manifest.permission.READ_MEDIA_AUDIO
+        )
+
+        else -> arrayOf(
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        )
     }
+
+    val missing = permissions.filter {
+        checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+    }
+
+    if (missing.isNotEmpty()) {
+        requestPermissions(
+            missing.toTypedArray(),
+            mediaPermissionRequest
+        )
+    } else {
+        startDeletedMediaScan()
+    }
+}
+
+override fun onRequestPermissionsResult(
+    requestCode: Int,
+    permissions: Array<out String>,
+    grantResults: IntArray
+) {
+    super.onRequestPermissionsResult(
+        requestCode,
+        permissions,
+        grantResults
+    )
+
+    if (requestCode == mediaPermissionRequest) {
+        if (grantResults.any {
+                it == PackageManager.PERMISSION_GRANTED
+            }) {
+            startDeletedMediaScan()
+        } else {
+            status.text = "Media permission denied. Cannot inspect Trash items."
+        }
+    }
+}
+
+private fun startDeletedMediaScan() {
+    status.text = "Searching for trashed media..."
+    resultCount.text = "Scanning..."
+    resultsList.removeAllViews()
+
+    executor.execute {
+        try {
+            val items = MediaScanner(this).scan()
+
+            recovered.clear()
+            recovered.addAll(items)
+
+            runOnUiThread {
+                resultsList.removeAllViews()
+
+                status.text = if (items.isEmpty()) {
+                    "No trashed media items were exposed by Android."
+                } else {
+                    "Trash scan complete."
+                }
+
+                resultCount.text =
+                    "${items.size} trashed media candidates found"
+
+                items.forEach { item ->
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(14), dp(12), dp(14), dp(12))
+                        background = rounded(
+                            Color.WHITE,
+                            14,
+                            0xFFE3E9F2.toInt()
+                        )
+                    }
+
+                    row.addView(label(item.name, 13f, ink, true))
+
+                    row.addView(
+                        label(
+                            "${item.kind} • ${item.confidence}",
+                            10f,
+                            blue,
+                            true
+                        ).apply {
+                            setPadding(0, dp(4), 0, 0)
+                        }
+                    )
+
+                    row.addView(
+                        label(item.note, 10f, muted, false).apply {
+                            setPadding(0, dp(4), 0, 0)
+                        }
+                    )
+
+                    resultsList.addView(
+                        row,
+                        LinearLayout.LayoutParams(-1, -2).apply {
+                            bottomMargin = dp(8)
+                        }
+                    )
+                }
+
+                if (items.isEmpty()) {
+                    resultsList.addView(
+                        label(
+                            "No deleted candidates available. This does not mean no files were ever deleted.",
+                            12f,
+                            muted,
+                            false
+                        )
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            runOnUiThread {
+                status.text = "Trash scan failed: ${e.message}"
+                resultCount.text = "Scan failed"
+            }
+        }
+    }
+}
+
 
     private fun exportAllCarved() {
         val files = recovered.mapNotNull { item ->
