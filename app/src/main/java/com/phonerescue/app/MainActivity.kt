@@ -1,4 +1,5 @@
 package com.phonerescue.app
+import android.os.Build
 import android.app.AlertDialog
 import android.graphics.BitmapFactory
 import android.widget.ImageView
@@ -138,52 +139,80 @@ class MainActivity : Activity() {
         content.addView(header)
     }
 
-    private fun buildWelcomeCard() {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(19), dp(20), dp(19), dp(20))
-            background = gradient()
-        }
-
-        card.addView(label("YOUR FILES. YOUR CONTROL.", 10f, cyan, true))
-
-        card.addView(
-            label("Find what may\nstill be recoverable.", 25f, white, true).apply {
-                setPadding(0, dp(10), 0, dp(8))
-            }
-        )
-
-        card.addView(
-            label(
-                "Examine Android Trash, accessible media and readable SD-card images.",
-                12f,
-                0xFFD2DDF0.toInt(),
-                false
-            )
-        )
-
-        rootStatus = TextView(this).apply {
-            text = "Checking device access..."
-            textSize = 10f
-            setTextColor(white)
-            setPadding(dp(12), dp(9), dp(12), dp(9))
-            background = rounded(0xFF263C64.toInt(), 30)
-        }
-
-        card.addView(
-            rootStatus,
-            LinearLayout.LayoutParams(-2, -2).apply {
-                topMargin = dp(16)
-            }
-        )
-
-        content.addView(
-            card,
-            LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(22)
-            }
-        )
+    
+private fun buildWelcomeCard() {
+    val card = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(19), dp(20), dp(19), dp(20))
+        background = gradient()
     }
+
+    card.addView(label("YOUR FILES. YOUR CONTROL.", 10f, cyan, true))
+
+    card.addView(
+        label("Find what may\nstill be recoverable.", 25f, white, true).apply {
+            setPadding(0, dp(10), 0, dp(8))
+        }
+    )
+
+    card.addView(
+        label(
+            "Examine Android Trash, accessible media and readable SD-card images.",
+            12f,
+            0xFFD2DDF0.toInt(),
+            false
+        )
+    )
+
+    // Device information
+    val device = DeviceInfo.detect()
+
+    card.addView(
+        label("DEVICE INFORMATION", 11f, cyan, true).apply {
+            setPadding(0, dp(18), 0, dp(8))
+        }
+    )
+
+    val deviceDetails = """
+        Manufacturer: ${device.manufacturer}
+        Model: ${device.model}
+        Android: ${device.androidVersion} (SDK ${device.sdkVersion})
+        Processor: ${device.processor}
+        Compatibility: ${if (device.supported) "Android version supported" else "Android version not supported"}
+        Root access: ${if (device.rootAvailable) "Available" else "Not available"}
+    """.trimIndent()
+
+    card.addView(
+        label(deviceDetails, 11f, white, false)
+    )
+
+    rootStatus = TextView(this).apply {
+        text = if (device.rootAvailable) {
+            "Root access available"
+        } else {
+            "Non-rooted mode | Limited recovery access"
+        }
+        textSize = 10f
+        setTextColor(white)
+        setPadding(dp(12), dp(9), dp(12), dp(9))
+        background = rounded(0xFF263C64.toInt(), 30)
+    }
+
+    card.addView(
+        rootStatus,
+        LinearLayout.LayoutParams(-2, -2).apply {
+            topMargin = dp(16)
+        }
+    )
+
+    content.addView(
+        card,
+        LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(22)
+        }
+    )
+}
+
 
     private fun buildStats() {
         section("OVERVIEW", "Your current scan")
