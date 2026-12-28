@@ -1,4 +1,5 @@
 package com.phonerescue.app
+import android.provider.MediaStore
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -32,6 +33,7 @@ class MainActivity : Activity() {
     private val pickBackup = 102
     private val createExport = 103
     private val mediaPermissionRequest = 201
+    private val restoreRequest = 202
     private var pendingExport: File? = null
 
     private val navy = Color.rgb(13, 24, 48)
@@ -364,7 +366,38 @@ private fun startDeletedMediaScan() {
                             setPadding(0, dp(4), 0, 0)
                         }
                     )
+val actions = LinearLayout(this).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+}
 
+val previewButton = Button(this).apply {
+    text = "Preview"
+    isAllCaps = false
+    setOnClickListener {
+        previewTrashedItem(item)
+    }
+}
+
+val restoreButton = Button(this).apply {
+    text = "Restore"
+    isAllCaps = false
+    setOnClickListener {
+        restoreTrashedItem(item)
+    }
+}
+
+actions.addView(
+    previewButton,
+    LinearLayout.LayoutParams(0, dp(48), 1f)
+)
+
+actions.addView(
+    restoreButton,
+    LinearLayout.LayoutParams(0, dp(48), 1f)
+)
+
+row.addView(actions)
                     resultsList.addView(
                         row,
                         LinearLayout.LayoutParams(-1, -2).apply {
@@ -393,6 +426,86 @@ private fun startDeletedMediaScan() {
     }
 }
 
+private fun previewTrashedItem(item: RecoveryItem) {
+    val uri = item.uri
+
+    if (uri == null) {
+        Toast.makeText(
+            this,
+            "File location is unavailable.",
+            Toast.LENGTH_LONG
+        ).show()
+        return
+    }
+
+    try {
+        val mimeType = if (item.kind.contains("/")) {
+            item.kind
+        } else {
+            "*/*"
+        }
+
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+
+        startActivity(Intent.createChooser(intent, "Open file"))
+
+    } catch (e: Exception) {
+        Toast.makeText(
+            this,
+            "This trashed file cannot be previewed yet. Try Restore first.",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+}
+
+private fun restoreTrashedItem(item: RecoveryItem) {
+    val uri = item.uri
+
+    if (uri == null) {
+        Toast.makeText(
+            this,
+            "File location is unavailable.",
+            Toast.LENGTH_LONG
+        ).show()
+        return
+    }
+
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+        Toast.makeText(
+            this,
+            "Restore through MediaStore requires Android 11 or newer.",
+            Toast.LENGTH_LONG
+        ).show()
+        return
+    }
+
+    try {
+        val request = MediaStore.createTrashRequest(
+            contentResolver,
+            listOf(uri),
+            false
+        )
+
+        startIntentSenderForResult(
+            request.intentSender,
+            restoreRequest,
+            null,
+            0,
+            0,
+            0
+        )
+
+    } catch (e: Exception) {
+        Toast.makeText(
+            this,
+            "Could not request restore: ${e.message}",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+}
 
     private fun exportAllCarved() {
         val files = recovered.mapNotNull { item ->
@@ -416,6 +529,23 @@ private fun startDeletedMediaScan() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK || data == null) return
         when (requestCode) {
+          restoreRequest -> {
+    if (resultCode == RESULT_OK) {
+        Toast.makeText(
+            this,
+            "Restore approved. Refreshing results...",
+            Toast.LENGTH_LONG
+        ).show()
+
+        startDeletedMediaScan()
+    } else {
+        Toast.makeText(
+            this,
+            "Restore was cancelled.",
+            Toast.LENGTH_LONG
+        ).show()
+    }
+}
             pickImage -> {
                 val uri = data.data ?: return
                 try {
