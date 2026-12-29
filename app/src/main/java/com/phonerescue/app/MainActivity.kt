@@ -147,32 +147,14 @@ private fun buildWelcomeCard() {
     }
 
     card.addView(label("YOUR FILES. YOUR CONTROL.", 10f, cyan, true))
-
     card.addView(
-        label("Find what may\nstill be recoverable.", 25f, white, true).apply {
-            setPadding(0, dp(10), 0, dp(8))
-        }
-    )
-
-    card.addView(
-       label(
-    "Scan accessible files, inspect backups and examine readable SD-card images.",
-    12f,
-    0xFFD2DDF0.toInt(),
-    false
-    )
+        label(
+            "Scan accessible files, inspect backups and examine readable SD-card images.",
+            12f,
+            0xFFD2DDF0.toInt(),
+            false
         )
     )
-
-    // Device information
-    val device = DeviceInfo.detect()
-
-    card.addView(
-        label("DEVICE INFORMATION", 11f, cyan, true).apply {
-            setPadding(0, dp(18), 0, dp(8))
-        }
-    )
-
     val deviceDetails = """
         Manufacturer: ${device.manufacturer}
         Model: ${device.model}
