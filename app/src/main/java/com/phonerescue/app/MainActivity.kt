@@ -106,12 +106,12 @@ class MainActivity : Activity() {
         }
 
         val logo = TextView(this).apply {
-            text = "PR"
-            textSize = 19f
+            text = "↻"
+            textSize = 30f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(white)
+            setTextColor(0xFF42D9F5.toInt())
             gravity = Gravity.CENTER
-            background = rounded(blue, 15)
+            background = rounded(0xFF193B58.toInt(), 15)
         }
 
         header.addView(logo, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -121,8 +121,8 @@ class MainActivity : Activity() {
             setPadding(dp(12), 0, 0, 0)
         }
 
-        brand.addView(label("PhoneRescue", 21f, white, true))
-        brand.addView(label("RECOVERY TOOLKIT", 9f, muted, true))
+        brand.addView(label("ReclaimX", 23f, white, true))
+        brand.addView(label("RECOVER • RESTORE • RECLAIM", 9f, cyan, true))
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
 
         val version = TextView(this).apply {
@@ -155,11 +155,12 @@ private fun buildWelcomeCard() {
     )
 
     card.addView(
-        label(
-            "Examine Android Trash, accessible media and readable SD-card images.",
-            12f,
-            0xFFD2DDF0.toInt(),
-            false
+       label(
+    "Scan accessible files, inspect backups and examine readable SD-card images.",
+    12f,
+    0xFFD2DDF0.toInt(),
+    false
+    )
         )
     )
 
