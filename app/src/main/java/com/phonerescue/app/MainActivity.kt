@@ -37,6 +37,7 @@ class MainActivity : Activity() {
     private lateinit var rootStatus: TextView
     private lateinit var resultsList: LinearLayout
     private lateinit var progress: ProgressBar
+    private lateinit var pageScroll: ScrollView
 
     private val executor = Executors.newSingleThreadExecutor()
     private val recovered = mutableListOf<RecoveryItem>()
@@ -76,7 +77,7 @@ class MainActivity : Activity() {
             setBackgroundColor(bg)
         }
 
-        val scroll = ScrollView(this).apply {
+        pageScroll = ScrollView(this).apply {
             clipToPadding = false
         }
 
@@ -85,8 +86,8 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(18), dp(18), dp(30))
         }
 
-        scroll.addView(content)
-        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        pageScroll.addView(content)
+        page.addView(pageScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         buildHeader()
         buildWelcomeCard()
@@ -756,24 +757,46 @@ class MainActivity : Activity() {
 
                 runOnUiThread {
                     progress.visibility = View.GONE
-
-                    status.text = if (items.isEmpty()) {
-                        "Trash scan complete. No items exposed."
-                    } else {
-                        "Trash scan completed."
-                    }
-
+                    status.text = "Trash scan completed."
                     resultCount.text =
                         "${items.size} Android Trash items found"
 
                     selectedFilter = "All"
                     renderResults()
+
+                    AlertDialog.Builder(this)
+                        .setTitle("Scan Complete!")
+                        .setMessage(
+                            if (items.isEmpty()) {
+                                "The scan finished, but Android did not expose any Trash items to ReclaimX."
+                            } else {
+                                "The scan finished. ${items.size} Android Trash items found."
+                            }
+                        )
+                        .setPositiveButton("OPEN RESULTS") { _, _ ->
+                            pageScroll.post {
+                                pageScroll.smoothScrollTo(
+                                    0,
+                                    resultsList.top
+                                )
+                            }
+                        }
+                        .setNegativeButton("CLOSE", null)
+                        .show()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     progress.visibility = View.GONE
                     status.text = "Scan failed: ${e.message}"
                     resultCount.text = "Scan failed"
+
+                    AlertDialog.Builder(this)
+                        .setTitle("Scan Failed")
+                        .setMessage(
+                            e.message ?: "An unexpected error occurred."
+                        )
+                        .setPositiveButton("OK", null)
+                        .show()
                 }
             }
         }
