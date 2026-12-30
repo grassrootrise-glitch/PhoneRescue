@@ -9,10 +9,18 @@ import java.io.FileOutputStream
 import java.util.ArrayDeque
 
 /**
+ * ReclaimX Recovery Engine v2
+ *
  * Read-only signature carver for user-selected raw storage images.
  *
- * Supports contiguous JPEG, PNG and PDF files.
- * Does not claim to recover encrypted or fragmented files.
+ * Supported formats:
+ * JPEG, PNG, PDF and GIF.
+ *
+ * Important:
+ * - Only contiguous files with recognised end markers are retained.
+ * - Fragmented files are not reconstructed.
+ * - Encrypted storage cannot be bypassed.
+ * - Signature matches are candidates, not proof of file integrity.
  */
 class SignatureCarver(private val context: Context) {
 
@@ -34,26 +42,45 @@ class SignatureCarver(private val context: Context) {
     )
 
     private val signatures = listOf(
+
         Signature(
-            "JPEG image",
-            "jpg",
-            hex("FFD8FF"),
-            hex("FFD9"),
-            80L * 1024 * 1024
+            label = "JPEG image",
+            extension = "jpg",
+            start = hex("FFD8FF"),
+            end = hex("FFD9"),
+            maxBytes = 80L * 1024 * 1024
         ),
+
         Signature(
-            "PNG image",
-            "png",
-            hex("89504E470D0A1A0A"),
-            hex("49454E44AE426082"),
-            120L * 1024 * 1024
+            label = "PNG image",
+            extension = "png",
+            start = hex("89504E470D0A1A0A"),
+            end = hex("49454E44AE426082"),
+            maxBytes = 120L * 1024 * 1024
         ),
+
         Signature(
-            "PDF document",
-            "pdf",
-            "%PDF-".toByteArray(Charsets.US_ASCII),
-            "%%EOF".toByteArray(Charsets.US_ASCII),
-            300L * 1024 * 1024
+            label = "PDF document",
+            extension = "pdf",
+            start = ascii("%PDF-"),
+            end = ascii("%%EOF"),
+            maxBytes = 300L * 1024 * 1024
+        ),
+
+        Signature(
+            label = "GIF image",
+            extension = "gif",
+            start = ascii("GIF87a"),
+            end = byteArrayOf(0x3B),
+            maxBytes = 80L * 1024 * 1024
+        ),
+
+        Signature(
+            label = "GIF image",
+            extension = "gif",
+            start = ascii("GIF89a"),
+            end = byteArrayOf(0x3B),
+            maxBytes = 80L * 1024 * 1024
         )
     )
 
@@ -67,27 +94,41 @@ class SignatureCarver(private val context: Context) {
             "Cannot create recovery output folder."
         }
 
+        require(outputDir.canWrite()) {
+            "Recovery output folder is not writable."
+        }
+
         val found = mutableListOf<RecoveryItem>()
+
         val input = context.contentResolver.openInputStream(imageUri)
-            ?: throw IllegalStateException("Cannot open selected image.")
+            ?: throw IllegalStateException(
+                "Cannot open selected storage image."
+            )
 
         var current: ActiveFile? = null
+
         val window = ArrayDeque<Byte>()
-        var absolute = 0L
         val buffer = ByteArray(256 * 1024)
 
+        var absolute = 0L
+        var lastProgress = 0L
+
         try {
+
             BufferedInputStream(input, buffer.size).use { stream ->
 
                 while (true) {
+
                     val count = stream.read(buffer)
+
                     if (count < 0) break
 
                     for (index in 0 until count) {
+
                         val byte = buffer[index]
 
-                        // Maintain rolling signature window.
                         window.addLast(byte)
+
                         if (window.size > 16) {
                             window.removeFirst()
                         }
@@ -95,10 +136,15 @@ class SignatureCarver(private val context: Context) {
                         val active = current
 
                         if (active != null) {
-                            active.output.write(byte.toInt() and 0xFF)
+
+                            active.output.write(
+                                byte.toInt() and 0xFF
+                            )
+
                             active.written++
 
                             active.tail.addLast(byte)
+
                             if (active.tail.size > 16) {
                                 active.tail.removeFirst()
                             }
@@ -112,12 +158,17 @@ class SignatureCarver(private val context: Context) {
                                 active.written >= active.signature.maxBytes
 
                             if (endFound || sizeLimitReached) {
+
+                                active.output.flush()
                                 active.output.close()
 
-                                if (endFound &&
+                                if (
+                                    endFound &&
                                     active.written >
-                                    active.signature.start.size + 4
+                                    active.signature.start.size +
+                                    active.signature.end.size
                                 ) {
+
                                     found.add(
                                         RecoveryItem(
                                             name = active.file.name,
@@ -125,29 +176,35 @@ class SignatureCarver(private val context: Context) {
                                             source = RecoverySource.RAW_IMAGE,
                                             offset = active.offset,
                                             length = active.written,
-                                            confidence = "Signature matched",
-                                            note = "Contiguous file carved from raw image. " +
-                                                "File integrity should be checked before use."
+                                            confidence = "File signature and end marker matched",
+                                            note =
+                                                "Contiguous candidate carved from a readable storage image. " +
+                                                "File integrity and contents still need verification."
                                         )
                                     )
+
                                 } else {
+
                                     active.file.delete()
                                 }
 
                                 current = null
                             }
+
                         } else {
+
                             val match = signatures.firstOrNull {
                                 endsWith(window, it.start)
                             }
 
                             if (match != null) {
+
                                 val startOffset =
                                     absolute - match.start.size + 1
 
                                 val outputFile = File(
                                     outputDir,
-                                    "carved_${startOffset}.${match.extension}"
+                                    "reclaimx_${startOffset}.${match.extension}"
                                 )
 
                                 val output = FileOutputStream(outputFile)
@@ -168,49 +225,84 @@ class SignatureCarver(private val context: Context) {
                         absolute++
                     }
 
-                    onProgress(absolute)
+                    if (absolute - lastProgress >= 1024 * 1024) {
+                        onProgress(absolute)
+                        lastProgress = absolute
+                    }
                 }
             }
+
         } catch (e: Exception) {
-            current?.let {
-                try {
-                    it.output.close()
-                } catch (_: Exception) {
-                }
-                it.file.delete()
+
+            current?.let { active ->
+                closeAndDelete(active)
             }
+
             throw e
         }
 
-        // Files without an end marker are incomplete, not verified recoveries.
-        current?.let {
-            try {
-                it.output.close()
-            } catch (_: Exception) {
-            }
-            it.file.delete()
+        // Do not keep files that have no recognised end marker.
+        current?.let { active ->
+            closeAndDelete(active)
         }
 
-        return found
+        onProgress(absolute)
+
+        return found.distinctBy { it.offset }
+    }
+
+    private fun closeAndDelete(active: ActiveFile) {
+
+        try {
+            active.output.close()
+        } catch (_: Exception) {
+        }
+
+        try {
+            active.file.delete()
+        } catch (_: Exception) {
+        }
     }
 
     private fun hex(value: String): ByteArray {
+
+        require(value.length % 2 == 0) {
+            "Invalid hexadecimal signature."
+        }
+
         return value.chunked(2)
             .map { it.toInt(16).toByte() }
             .toByteArray()
+    }
+
+    private fun ascii(value: String): ByteArray {
+        return value.toByteArray(Charsets.US_ASCII)
     }
 
     private fun endsWith(
         window: Collection<Byte>,
         pattern: ByteArray
     ): Boolean {
-        if (window.size < pattern.size) return false
 
-        val values = window.toList()
-        val start = values.size - pattern.size
+        if (window.size < pattern.size) {
+            return false
+        }
 
-        for (i in pattern.indices) {
-            if (values[start + i] != pattern[i]) {
+        val iterator = window.iterator()
+
+        val skip = window.size - pattern.size
+
+        repeat(skip) {
+            iterator.next()
+        }
+
+        for (expected in pattern) {
+
+            if (!iterator.hasNext()) {
+                return false
+            }
+
+            if (iterator.next() != expected) {
                 return false
             }
         }
