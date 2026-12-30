@@ -926,126 +926,151 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun previewTrashedItem(item: RecoveryItem) {
-        val uri = item.uri ?: run {
-            Toast.makeText(
-                this,
-                "File location unavailable.",
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
+   
+private fun previewTrashedItem(item: RecoveryItem) {
+    val uri = item.uri ?: run {
+        Toast.makeText(
+            this,
+            "File location unavailable.",
+            Toast.LENGTH_LONG
+        ).show()
+        return
+    }
 
-        status.text = "Checking file access..."
+    status.text = "Diagnosing file access..."
 
-        executor.execute {
-            try {
-                if (item.kind.startsWith("image/", true)) {
-                    val bounds = BitmapFactory.Options().apply {
-                        inJustDecodeBounds = true
+    executor.execute {
+        try {
+            if (item.kind.startsWith("image/", true)) {
+                val bounds = BitmapFactory.Options().apply {
+                    inJustDecodeBounds = true
+                }
+
+                contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                } ?: throw Exception("ContentResolver returned a null stream")
+
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                    throw Exception(
+                        "Image dimensions invalid: ${bounds.outWidth} x ${bounds.outHeight}"
+                    )
+                }
+
+                val options = BitmapFactory.Options().apply {
+                    inSampleSize = calculateSampleSize(
+                        bounds.outWidth,
+                        bounds.outHeight,
+                        1400,
+                        1400
+                    )
+                }
+
+                val bitmap = contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, options)
+                } ?: throw Exception("Image stream could not be reopened")
+
+                if (bitmap == null) {
+                    throw Exception("BitmapFactory returned null")
+                }
+
+                runOnUiThread {
+                    val image = ImageView(this).apply {
+                        setImageBitmap(bitmap)
+                        adjustViewBounds = true
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        setBackgroundColor(Color.BLACK)
                     }
 
-                    contentResolver.openInputStream(uri)?.use {
-                        BitmapFactory.decodeStream(it, null, bounds)
-                    } ?: throw Exception("File cannot be read")
-
-                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-                        throw Exception("Image preview is unavailable")
-                    }
-
-                    val options = BitmapFactory.Options().apply {
-                        inSampleSize = calculateSampleSize(
-                            bounds.outWidth,
-                            bounds.outHeight,
-                            1400,
-                            1400
+                    val container = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(8), dp(8), dp(8), dp(8))
+                        addView(
+                            image,
+                            LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                dp(420)
+                            )
                         )
                     }
 
-                    val bitmap = contentResolver.openInputStream(uri)?.use {
-                        BitmapFactory.decodeStream(it, null, options)
-                    } ?: throw Exception("Could not decode image")
+                    previewedItems.add(uri.toString())
 
-                    runOnUiThread {
-                        val image = ImageView(this).apply {
-                            setImageBitmap(bitmap)
-                            adjustViewBounds = true
-                            scaleType = ImageView.ScaleType.FIT_CENTER
-                            setBackgroundColor(Color.BLACK)
-                        }
+                    AlertDialog.Builder(this)
+                        .setTitle(item.name)
+                        .setView(container)
+                        .setPositiveButton("CLOSE", null)
+                        .show()
 
-                        val container = LinearLayout(this).apply {
-                            orientation = LinearLayout.VERTICAL
-                            setPadding(dp(8), dp(8), dp(8), dp(8))
-                            addView(
-                                image,
-                                LinearLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    dp(420)
-                                )
-                            )
-                        }
-
-                        previewedItems.add(uri.toString())
-
-                        AlertDialog.Builder(this)
-                            .setTitle(item.name)
-                            .setView(container)
-                            .setPositiveButton("CLOSE", null)
-                            .show()
-
-                        status.text = "Preview successful. Restore is now available."
-                    }
-                } else {
-                    // Verify that Android can read at least the first byte.
-                    contentResolver.openInputStream(uri)?.use {
-                        it.read()
-                    } ?: throw Exception("File cannot be read")
-
-                    runOnUiThread {
-                        val extension = item.name.substringAfterLast(".", "")
-                        val mime = if (item.kind.contains("/")) {
-                            item.kind
-                        } else {
-                            MimeTypeMap.getSingleton()
-                                .getMimeTypeFromExtension(extension) ?: "*/*"
-                        }
-
-                        val intent = Intent(Intent.ACTION_VIEW).apply {
-                            setDataAndType(uri, mime)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-
-                        try {
-                            previewedItems.add(uri.toString())
-                            startActivity(
-                                Intent.createChooser(intent, "Preview file")
-                            )
-                            status.text = "File is readable. Preview app opened."
-                        } catch (e: Exception) {
-                            previewedItems.remove(uri.toString())
-                            status.text = "No compatible preview application."
-                            Toast.makeText(
-                                this,
-                                "No compatible application found.",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    }
+                    status.text = "Preview successful. Restore is now available."
                 }
-            } catch (e: Exception) {
+            } else {
+                contentResolver.openInputStream(uri)?.use {
+                    val firstByte = it.read()
+                    android.util.Log.d(
+                        "ReclaimX",
+                        "File access verified. First byte: $firstByte"
+                    )
+                } ?: throw Exception("ContentResolver returned a null stream")
+
                 runOnUiThread {
-                    previewedItems.remove(uri.toString())
-                    status.text = "Preview unavailable."
-                    Toast.makeText(
-                        this,
-                        "Cannot preview this file. Restore is not enabled.",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    val extension = item.name.substringAfterLast(".", "")
+                    val mime = if (item.kind.contains("/")) {
+                        item.kind
+                    } else {
+                        MimeTypeMap.getSingleton()
+                            .getMimeTypeFromExtension(extension) ?: "*/*"
+                    }
+
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, mime)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+
+                    try {
+                        startActivity(
+                            Intent.createChooser(intent, "Preview file")
+                        )
+                        previewedItems.add(uri.toString())
+                        status.text = "File is readable. Preview app opened."
+                    } catch (e: Exception) {
+                        throw Exception(
+                            "Unable to open external preview: ${e.javaClass.simpleName}: ${e.message}",
+                            e
+                        )
+                    }
                 }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("ReclaimX", "Preview diagnostic failure", e)
+
+            val details = buildString {
+                append("Error type: ${e.javaClass.simpleName}\n")
+                append("Message: ${e.message ?: "No message provided"}")
+
+                var cause = e.cause
+                var depth = 1
+
+                while (cause != null && depth <= 4) {
+                    append("\n\nCause $depth: ${cause.javaClass.simpleName}")
+                    append("\n${cause.message ?: "No message provided"}")
+                    cause = cause.cause
+                    depth++
+                }
+            }
+
+            runOnUiThread {
+                previewedItems.remove(uri.toString())
+                status.text = "Preview failed: ${e.javaClass.simpleName}"
+
+                AlertDialog.Builder(this)
+                    .setTitle("Preview Diagnostic Error")
+                    .setMessage(details)
+                    .setPositiveButton("CLOSE", null)
+                    .show()
             }
         }
     }
+}
 
     private fun calculateSampleSize(
         width: Int,
