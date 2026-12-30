@@ -12,7 +12,8 @@ data class RecoveryItem(
     val offset: Long? = null,
     val length: Long? = null,
     val confidence: String,
-    val note: String
+    val note: String,
+    val dateModified: Long? = null
 )
 
 data class ScanReport(
