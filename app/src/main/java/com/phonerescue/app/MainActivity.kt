@@ -1,4 +1,3 @@
-
 package com.phonerescue.app
 
 import android.Manifest
@@ -47,6 +46,9 @@ class MainActivity : Activity() {
 
     private val executor = Executors.newSingleThreadExecutor()
     private val recovered = mutableListOf<RecoveryItem>()
+
+    // A file must be previewed successfully before its Restore action is allowed.
+    private val previewedItems = mutableSetOf<String>()
 
     private val pickImage = 101
     private val pickBackup = 102
@@ -873,6 +875,7 @@ class MainActivity : Activity() {
 
                 recovered.clear()
                 recovered.addAll(items)
+                previewedItems.clear()
 
                 runOnUiThread {
                     progress.visibility = View.GONE
@@ -933,11 +936,11 @@ class MainActivity : Activity() {
             return
         }
 
-        if (item.kind.startsWith("image/", true)) {
-            status.text = "Loading photo preview..."
+        status.text = "Checking file access..."
 
-            executor.execute {
-                try {
+        executor.execute {
+            try {
+                if (item.kind.startsWith("image/", true)) {
                     val bounds = BitmapFactory.Options().apply {
                         inJustDecodeBounds = true
                     }
@@ -945,6 +948,10 @@ class MainActivity : Activity() {
                     contentResolver.openInputStream(uri)?.use {
                         BitmapFactory.decodeStream(it, null, bounds)
                     } ?: throw Exception("File cannot be read")
+
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                        throw Exception("Image preview is unavailable")
+                    }
 
                     val options = BitmapFactory.Options().apply {
                         inSampleSize = calculateSampleSize(
@@ -979,51 +986,64 @@ class MainActivity : Activity() {
                             )
                         }
 
+                        previewedItems.add(uri.toString())
+
                         AlertDialog.Builder(this)
                             .setTitle(item.name)
                             .setView(container)
-                            .setPositiveButton("Close", null)
+                            .setPositiveButton("CLOSE", null)
                             .show()
 
-                        status.text = "Photo preview loaded."
+                        status.text = "Preview successful. Restore is now available."
                     }
-                } catch (e: Exception) {
+                } else {
+                    // Verify that Android can read at least the first byte.
+                    contentResolver.openInputStream(uri)?.use {
+                        it.read()
+                    } ?: throw Exception("File cannot be read")
+
                     runOnUiThread {
-                        status.text = "Photo cannot be read."
-                        Toast.makeText(
-                            this,
-                            "Restore the file first if it is still in Trash.",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        val extension = item.name.substringAfterLast(".", "")
+                        val mime = if (item.kind.contains("/")) {
+                            item.kind
+                        } else {
+                            MimeTypeMap.getSingleton()
+                                .getMimeTypeFromExtension(extension) ?: "*/*"
+                        }
+
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, mime)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+
+                        try {
+                            previewedItems.add(uri.toString())
+                            startActivity(
+                                Intent.createChooser(intent, "Preview file")
+                            )
+                            status.text = "File is readable. Preview app opened."
+                        } catch (e: Exception) {
+                            previewedItems.remove(uri.toString())
+                            status.text = "No compatible preview application."
+                            Toast.makeText(
+                                this,
+                                "No compatible application found.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
                 }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    previewedItems.remove(uri.toString())
+                    status.text = "Preview unavailable."
+                    Toast.makeText(
+                        this,
+                        "Cannot preview this file. Restore is not enabled.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
-
-            return
-        }
-
-        try {
-            val extension = item.name.substringAfterLast(".", "")
-            val mime = if (item.kind.contains("/")) {
-                item.kind
-            } else {
-                MimeTypeMap.getSingleton()
-                    .getMimeTypeFromExtension(extension)
-                    ?: "*/*"
-            }
-
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, mime)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-
-            startActivity(Intent.createChooser(intent, "Open file"))
-        } catch (e: Exception) {
-            Toast.makeText(
-                this,
-                "No compatible application found. Restore the file first.",
-                Toast.LENGTH_LONG
-            ).show()
         }
     }
 
@@ -1055,6 +1075,20 @@ class MainActivity : Activity() {
             return
         }
 
+        if (!previewedItems.contains(uri.toString())) {
+            AlertDialog.Builder(this)
+                .setTitle("Preview Required")
+                .setMessage(
+                    "Please preview this file successfully before restoring it."
+                )
+                .setPositiveButton("PREVIEW") { _, _ ->
+                    previewTrashedItem(item)
+                }
+                .setNegativeButton("CANCEL", null)
+                .show()
+            return
+        }
+
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             Toast.makeText(
                 this,
@@ -1064,28 +1098,35 @@ class MainActivity : Activity() {
             return
         }
 
-        try {
-            val request = MediaStore.createTrashRequest(
-                contentResolver,
-                listOf(uri),
-                false
-            )
+        AlertDialog.Builder(this)
+            .setTitle("Confirm Restore")
+            .setMessage("Restore ${item.name} from Android Trash?")
+            .setPositiveButton("RESTORE") { _, _ ->
+                try {
+                    val request = MediaStore.createTrashRequest(
+                        contentResolver,
+                        listOf(uri),
+                        false
+                    )
 
-            startIntentSenderForResult(
-                request.intentSender,
-                restoreRequest,
-                null,
-                0,
-                0,
-                0
-            )
-        } catch (e: Exception) {
-            Toast.makeText(
-                this,
-                "Restore request failed: ${e.message}",
-                Toast.LENGTH_LONG
-            ).show()
-        }
+                    startIntentSenderForResult(
+                        request.intentSender,
+                        restoreRequest,
+                        null,
+                        0,
+                        0,
+                        0
+                    )
+                } catch (e: Exception) {
+                    Toast.makeText(
+                        this,
+                        "Restore request failed: ${e.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+            .setNegativeButton("CANCEL", null)
+            .show()
     }
 
     private fun exportAllCarved() {
@@ -1130,6 +1171,7 @@ class MainActivity : Activity() {
 
         if (requestCode == restoreRequest) {
             if (resultCode == RESULT_OK) {
+                previewedItems.clear()
                 Toast.makeText(
                     this,
                     "Restore approved. Refreshing...",
@@ -1213,12 +1255,15 @@ class MainActivity : Activity() {
 
                 recovered.clear()
                 recovered.addAll(items)
+                previewedItems.clear()
 
                 runOnUiThread {
                     progress.visibility = View.GONE
                     status.text = "Disk image scan finished. Review candidates."
                     resultCount.text = "${items.size} candidate files found"
                     selectedFilter = "All"
+                    selectedDateFilter = "Any Time"
+                    buildDateFilterSelection()
                     renderResults()
                 }
             } catch (e: Exception) {
