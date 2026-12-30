@@ -459,7 +459,7 @@ class MainActivity : Activity() {
         dateFilterContainer.removeAllViews()
 
         dateFilterContainer.addView(
-            label("FILE MODIFIED", 9f, muted, true).apply {
+            label("AVAILABLE DATE", 9f, muted, true).apply {
                 setPadding(0, dp(12), 0, dp(7))
             }
         )
@@ -518,7 +518,7 @@ class MainActivity : Activity() {
     private fun matchesDateFilter(item: RecoveryItem): Boolean {
         if (selectedDateFilter == "Any Time") return true
 
-        val modifiedSeconds = item.dateModified ?: return false
+        val modifiedSeconds = item.dateModified ?: item.dateAdded ?: return false
         val modifiedMillis = modifiedSeconds * 1000L
         val now = System.currentTimeMillis()
 
@@ -545,9 +545,12 @@ class MainActivity : Activity() {
     }
 
     private fun formatModifiedDate(item: RecoveryItem): String {
-        val seconds = item.dateModified ?: return "Modified date unavailable"
+        val modifiedSeconds = item.dateModified
+        val seconds = modifiedSeconds ?: item.dateAdded
+            ?: return "Date unavailable — Android did not provide date metadata"
         val formatter = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
-        return "File modified: ${formatter.format(Date(seconds * 1000L))}"
+        val dateLabel = if (modifiedSeconds != null) "File modified" else "Added to MediaStore"
+        return "$dateLabel: ${formatter.format(Date(seconds * 1000L))}"
     }
 
     private fun renderResults() {
