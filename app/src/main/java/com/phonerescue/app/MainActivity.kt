@@ -20,6 +20,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageView
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -27,6 +28,10 @@ import android.widget.TextView
 import android.widget.Toast
 import java.io.File
 import java.text.DecimalFormat
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -38,6 +43,7 @@ class MainActivity : Activity() {
     private lateinit var resultsList: LinearLayout
     private lateinit var progress: ProgressBar
     private lateinit var pageScroll: ScrollView
+    private lateinit var dateFilterContainer: LinearLayout
 
     private val executor = Executors.newSingleThreadExecutor()
     private val recovered = mutableListOf<RecoveryItem>()
@@ -50,6 +56,7 @@ class MainActivity : Activity() {
 
     private var pendingExport: File? = null
     private var selectedFilter = "All"
+    private var selectedDateFilter = "Any Time"
 
     private val bg = Color.rgb(9, 16, 32)
     private val panel = Color.rgb(19, 30, 52)
@@ -395,6 +402,12 @@ class MainActivity : Activity() {
         content.addView(filters)
         buildFilterSelection(filters)
 
+        dateFilterContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        content.addView(dateFilterContainer)
+        buildDateFilterSelection()
+
         resultsList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -441,6 +454,102 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun buildDateFilterSelection() {
+        if (!::dateFilterContainer.isInitialized) return
+        dateFilterContainer.removeAllViews()
+
+        dateFilterContainer.addView(
+            label("FILE MODIFIED", 9f, muted, true).apply {
+                setPadding(0, dp(12), 0, dp(7))
+            }
+        )
+
+        val horizontal = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+        }
+        val chips = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+
+        val options = listOf(
+            "Any Time",
+            "Last 24 Hours",
+            "Last 7 Days",
+            "Last 30 Days",
+            "Last 3 Months",
+            "Last 6 Months",
+            "Last 1 Year",
+            "1–5 Years",
+            "More Than 5 Years"
+        )
+
+        options.forEach { option ->
+            val chip = TextView(this).apply {
+                text = option
+                textSize = 9f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(if (option == selectedDateFilter) white else muted)
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = rounded(
+                    if (option == selectedDateFilter) cyan else panel,
+                    18
+                )
+                if (option == selectedDateFilter) setTextColor(bg)
+
+                setOnClickListener {
+                    selectedDateFilter = option
+                    buildDateFilterSelection()
+                    renderResults()
+                }
+            }
+            chips.addView(
+                chip,
+                LinearLayout.LayoutParams(-2, dp(36)).apply {
+                    rightMargin = dp(6)
+                }
+            )
+        }
+
+        horizontal.addView(chips)
+        dateFilterContainer.addView(horizontal)
+    }
+
+    private fun matchesDateFilter(item: RecoveryItem): Boolean {
+        if (selectedDateFilter == "Any Time") return true
+
+        val modifiedSeconds = item.dateModified ?: return false
+        val modifiedMillis = modifiedSeconds * 1000L
+        val now = System.currentTimeMillis()
+
+        fun cutoff(field: Int, amount: Int): Long {
+            val calendar = Calendar.getInstance()
+            calendar.add(field, -amount)
+            return calendar.timeInMillis
+        }
+
+        return when (selectedDateFilter) {
+            "Last 24 Hours" -> modifiedMillis >= now - 24L * 60L * 60L * 1000L
+            "Last 7 Days" -> modifiedMillis >= now - 7L * 24L * 60L * 60L * 1000L
+            "Last 30 Days" -> modifiedMillis >= now - 30L * 24L * 60L * 60L * 1000L
+            "Last 3 Months" -> modifiedMillis >= cutoff(Calendar.MONTH, 3)
+            "Last 6 Months" -> modifiedMillis >= cutoff(Calendar.MONTH, 6)
+            "Last 1 Year" -> modifiedMillis >= cutoff(Calendar.YEAR, 1)
+            "1–5 Years" -> {
+                modifiedMillis < cutoff(Calendar.YEAR, 1) &&
+                    modifiedMillis >= cutoff(Calendar.YEAR, 5)
+            }
+            "More Than 5 Years" -> modifiedMillis < cutoff(Calendar.YEAR, 5)
+            else -> true
+        }
+    }
+
+    private fun formatModifiedDate(item: RecoveryItem): String {
+        val seconds = item.dateModified ?: return "Modified date unavailable"
+        val formatter = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
+        return "File modified: ${formatter.format(Date(seconds * 1000L))}"
+    }
+
     private fun renderResults() {
         if (!::resultsList.isInitialized) return
 
@@ -452,6 +561,8 @@ class MainActivity : Activity() {
                 (selectedFilter == "Document" &&
                     listOf(".pdf", ".doc", ".docx", ".txt", ".xls", ".xlsx")
                         .any { item.name.endsWith(it, true) })
+        }.filter { item ->
+            matchesDateFilter(item)
         }
 
         if (visibleItems.isEmpty()) {
@@ -486,6 +597,11 @@ class MainActivity : Activity() {
             }
 
             row.addView(label(item.name, 13f, white, true))
+            row.addView(
+                label(formatModifiedDate(item), 9f, muted, false).apply {
+                    setPadding(0, dp(4), 0, 0)
+                }
+            )
 
             row.addView(
                 label(
@@ -762,6 +878,8 @@ class MainActivity : Activity() {
                         "${items.size} Android Trash items found"
 
                     selectedFilter = "All"
+                    selectedDateFilter = "Any Time"
+                    buildDateFilterSelection()
                     renderResults()
 
                     AlertDialog.Builder(this)
