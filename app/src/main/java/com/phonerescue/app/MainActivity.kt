@@ -1,13 +1,12 @@
+
 package com.phonerescue.app
-import android.app.AlertDialog
-import android.graphics.BitmapFactory
-import android.widget.ImageView
-import android.view.ViewGroup
-import android.webkit.MimeTypeMap
+
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -15,9 +14,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.webkit.MimeTypeMap
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -29,7 +31,6 @@ import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
 
-    private lateinit var page: LinearLayout
     private lateinit var content: LinearLayout
     private lateinit var status: TextView
     private lateinit var resultCount: TextView
@@ -64,14 +65,13 @@ class MainActivity : Activity() {
 
         window.statusBarColor = bg
         window.navigationBarColor = bg
-        window.decorView.systemUiVisibility = 0
 
         buildInterface()
         refreshRootStatus()
     }
 
     private fun buildInterface() {
-        page = LinearLayout(this).apply {
+        val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
         }
@@ -107,14 +107,14 @@ class MainActivity : Activity() {
 
         val logo = TextView(this).apply {
             text = "↻"
-            textSize = 30f
+            textSize = 32f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(0xFF42D9F5.toInt())
+            setTextColor(cyan)
             gravity = Gravity.CENTER
             background = rounded(0xFF193B58.toInt(), 15)
         }
 
-        header.addView(logo, LinearLayout.LayoutParams(dp(48), dp(48)))
+        header.addView(logo, LinearLayout.LayoutParams(dp(50), dp(50)))
 
         val brand = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -123,81 +123,79 @@ class MainActivity : Activity() {
 
         brand.addView(label("ReclaimX", 23f, white, true))
         brand.addView(label("RECOVER • RESTORE • RECLAIM", 9f, cyan, true))
+
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
 
-        val version = TextView(this).apply {
-            text = "BETA"
-            textSize = 10f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(cyan)
-            setPadding(dp(12), dp(7), dp(12), dp(7))
+        val beta = label("BETA", 10f, cyan, true).apply {
+            setPadding(dp(12), dp(8), dp(12), dp(8))
             background = rounded(panel2, 20)
         }
 
-        header.addView(version)
+        header.addView(beta)
         content.addView(header)
     }
 
-    
-private fun buildWelcomeCard() {
-    val card = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(19), dp(20), dp(19), dp(20))
-        background = gradient()
-    }
+    private fun buildWelcomeCard() {
+        val device = DeviceInfo.detect()
 
-    card.addView(label("YOUR FILES. YOUR CONTROL.", 10f, cyan, true))
-    card.addView(
-        label(
-            "Scan accessible files, inspect backups and examine readable SD-card images.",
-            12f,
-            0xFFD2DDF0.toInt(),
-            false
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(19), dp(20), dp(19), dp(20))
+            background = gradient()
+        }
+
+        card.addView(label("YOUR FILES. YOUR CONTROL.", 10f, cyan, true))
+
+        card.addView(
+            label(
+                "Explore Android Trash, inspect readable storage images and review recovery candidates.",
+                12f,
+                0xFFD2DDF0.toInt(),
+                false
+            ).apply {
+                setPadding(0, dp(8), 0, dp(15))
+            }
         )
-    )
-    val deviceDetails = """
-        Manufacturer: ${device.manufacturer}
-        Model: ${device.model}
-        Android: ${device.androidVersion} (SDK ${device.sdkVersion})
-        Processor: ${device.processor}
-        Compatibility: ${if (device.supported) "Android version supported" else "Android version not supported"}
-        Root access: ${if (device.rootAvailable) "Available" else "Not available"}
-    """.trimIndent()
 
-    card.addView(
-        label(deviceDetails, 11f, white, false)
-    )
+        val deviceDetails = """
+            Manufacturer: ${device.manufacturer}
+            Model: ${device.model}
+            Android: ${device.androidVersion} (SDK ${device.sdkVersion})
+            Processor: ${device.processor}
+            Compatibility: ${if (device.supported) "Version supported" else "Check compatibility"}
+            Root access: ${if (device.rootAvailable) "Detected" else "Not detected"}
+        """.trimIndent()
 
-    rootStatus = TextView(this).apply {
-        text = if (device.rootAvailable) {
-            "Root access available"
-        } else {
-            "Non-rooted mode | Limited recovery access"
+        card.addView(label(deviceDetails, 11f, white, false))
+
+        rootStatus = label(
+            if (device.rootAvailable) "ROOT ACCESS DETECTED"
+            else "STANDARD ACCESS • NO ROOT",
+            10f,
+            white,
+            true
+        ).apply {
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = rounded(0xFF263C64.toInt(), 30)
         }
-        textSize = 10f
-        setTextColor(white)
-        setPadding(dp(12), dp(9), dp(12), dp(9))
-        background = rounded(0xFF263C64.toInt(), 30)
+
+        card.addView(
+            rootStatus,
+            LinearLayout.LayoutParams(-2, -2).apply {
+                topMargin = dp(15)
+            }
+        )
+
+        content.addView(
+            card,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(22)
+            }
+        )
     }
-
-    card.addView(
-        rootStatus,
-        LinearLayout.LayoutParams(-2, -2).apply {
-            topMargin = dp(16)
-        }
-    )
-
-    content.addView(
-        card,
-        LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = dp(22)
-        }
-    )
-}
-
 
     private fun buildStats() {
-        section("OVERVIEW", "Your current scan")
+        section("OVERVIEW", "Your recovery workspace")
 
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -205,20 +203,20 @@ private fun buildWelcomeCard() {
 
         row.addView(
             statCard("0", "CANDIDATES", blue),
-            LinearLayout.LayoutParams(0, dp(92), 1f)
+            LinearLayout.LayoutParams(0, dp(90), 1f)
         )
 
         row.addView(
-            statCard("3", "SCAN TOOLS", cyan),
-            LinearLayout.LayoutParams(0, dp(92), 1f).apply {
-                leftMargin = dp(10)
+            statCard("3", "TOOLS", cyan),
+            LinearLayout.LayoutParams(0, dp(90), 1f).apply {
+                leftMargin = dp(9)
             }
         )
 
         row.addView(
-            statCard("Ready", "DEVICE", green),
-            LinearLayout.LayoutParams(0, dp(92), 1f).apply {
-                leftMargin = dp(10)
+            statCard("Ready", "STATUS", green),
+            LinearLayout.LayoutParams(0, dp(90), 1f).apply {
+                leftMargin = dp(9)
             }
         )
 
@@ -233,7 +231,7 @@ private fun buildWelcomeCard() {
             background = rounded(panel, 15)
         }
 
-        card.addView(label(value, 19f, accent, true))
+        card.addView(label(value, 18f, accent, true))
         card.addView(
             label(caption, 8f, muted, true).apply {
                 setPadding(0, dp(5), 0, 0)
@@ -244,12 +242,12 @@ private fun buildWelcomeCard() {
     }
 
     private fun buildRecoveryTools() {
-        section("RECOVERY CENTER", "Select a recovery method")
+        section("RECOVERY CENTER", "Choose a recovery method")
 
         toolCard(
-            "01",
-            "Trash Recovery",
-            "Find items Android still keeps in its Trash.",
+            "🗑",
+            "Android Trash",
+            "Find media items that Android still exposes in Trash.",
             "SCAN TRASH",
             blue
         ) {
@@ -257,9 +255,9 @@ private fun buildWelcomeCard() {
         }
 
         toolCard(
-            "02",
-            "SD Card Deep Scan",
-            "Analyse a readable raw SD-card image for file signatures.",
+            "📱",
+            "SD Card Image Scan",
+            "Examine a readable disk image for supported file signatures.",
             "SELECT IMAGE",
             cyan
         ) {
@@ -267,9 +265,9 @@ private fun buildWelcomeCard() {
         }
 
         toolCard(
-            "03",
+            "📁",
             "Backup Inspector",
-            "Select a backup folder for future inspection.",
+            "Choose a backup folder. Backup content parsing is not yet implemented.",
             "SELECT FOLDER",
             0xFFAD8BFF.toInt()
         ) {
@@ -278,7 +276,7 @@ private fun buildWelcomeCard() {
     }
 
     private fun toolCard(
-        number: String,
+        symbol: String,
         title: String,
         detail: String,
         actionText: String,
@@ -296,16 +294,12 @@ private fun buildWelcomeCard() {
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        val numberView = TextView(this).apply {
-            text = number
-            textSize = 11f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(accent)
+        val icon = label(symbol, 22f, accent, true).apply {
             gravity = Gravity.CENTER
-            background = rounded(panel2, 10)
+            background = rounded(panel2, 11)
         }
 
-        top.addView(numberView, LinearLayout.LayoutParams(dp(40), dp(38)))
+        top.addView(icon, LinearLayout.LayoutParams(dp(45), dp(43)))
 
         val heading = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -314,7 +308,7 @@ private fun buildWelcomeCard() {
 
         heading.addView(label(title, 15f, white, true))
         heading.addView(
-            label("PHONE RESCUE TOOL", 8f, muted, true).apply {
+            label("RECLAIMX RECOVERY TOOL", 8f, muted, true).apply {
                 setPadding(0, dp(3), 0, 0)
             }
         )
@@ -362,7 +356,11 @@ private fun buildWelcomeCard() {
         status = label("Ready. Choose a recovery tool.", 13f, white, true)
         card.addView(status)
 
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+        progress = ProgressBar(
+            this,
+            null,
+            android.R.attr.progressBarStyleHorizontal
+        ).apply {
             isIndeterminate = true
             visibility = View.GONE
         }
@@ -375,6 +373,7 @@ private fun buildWelcomeCard() {
         )
 
         resultCount = label("0 candidate files found", 10f, muted, false)
+
         card.addView(
             resultCount,
             LinearLayout.LayoutParams(-1, -2).apply {
@@ -392,34 +391,8 @@ private fun buildWelcomeCard() {
             orientation = LinearLayout.HORIZONTAL
         }
 
-        listOf("All", "Image", "Video", "Audio", "Document").forEach { filter ->
-            val chip = TextView(this).apply {
-                text = filter
-                textSize = 9f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(if (filter == selectedFilter) white else muted)
-                gravity = Gravity.CENTER
-                setPadding(dp(10), dp(10), dp(10), dp(10))
-                background = rounded(
-                    if (filter == selectedFilter) blue else panel,
-                    20
-                )
-                setOnClickListener {
-                    selectedFilter = filter
-                    renderResults()
-                    buildFilterSelection(filters)
-                }
-            }
-
-            filters.addView(
-                chip,
-                LinearLayout.LayoutParams(0, dp(38), 1f).apply {
-                    rightMargin = dp(4)
-                }
-            )
-        }
-
         content.addView(filters)
+        buildFilterSelection(filters)
 
         resultsList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -445,11 +418,12 @@ private fun buildWelcomeCard() {
                 setTypeface(null, Typeface.BOLD)
                 setTextColor(if (filter == selectedFilter) white else muted)
                 gravity = Gravity.CENTER
-                setPadding(dp(10), dp(10), dp(10), dp(10))
+                setPadding(dp(5), dp(10), dp(5), dp(10))
                 background = rounded(
                     if (filter == selectedFilter) blue else panel,
                     20
                 )
+
                 setOnClickListener {
                     selectedFilter = filter
                     buildFilterSelection(filters)
@@ -475,10 +449,8 @@ private fun buildWelcomeCard() {
             selectedFilter == "All" ||
                 item.kind.contains(selectedFilter, true) ||
                 (selectedFilter == "Document" &&
-                    (item.name.endsWith(".pdf", true) ||
-                     item.name.endsWith(".doc", true) ||
-                     item.name.endsWith(".docx", true) ||
-                     item.name.endsWith(".txt", true)))
+                    listOf(".pdf", ".doc", ".docx", ".txt", ".xls", ".xlsx")
+                        .any { item.name.endsWith(it, true) })
         }
 
         if (visibleItems.isEmpty()) {
@@ -516,7 +488,7 @@ private fun buildWelcomeCard() {
 
             row.addView(
                 label(
-                    "${item.kind}  •  ${item.confidence}",
+                    "${item.kind} • ${item.confidence}",
                     10f,
                     cyan,
                     true
@@ -536,17 +508,17 @@ private fun buildWelcomeCard() {
                     orientation = LinearLayout.HORIZONTAL
                 }
 
-                val preview = makeActionButton("PREVIEW", blue) {
-                    previewTrashedItem(item)
-                }
-
-                val restore = makeActionButton("RESTORE", green) {
-                    restoreTrashedItem(item)
-                }
-
-                actions.addView(preview, LinearLayout.LayoutParams(0, dp(43), 1f))
                 actions.addView(
-                    restore,
+                    makeActionButton("PREVIEW", blue) {
+                        previewTrashedItem(item)
+                    },
+                    LinearLayout.LayoutParams(0, dp(43), 1f)
+                )
+
+                actions.addView(
+                    makeActionButton("RESTORE", green) {
+                        restoreTrashedItem(item)
+                    },
                     LinearLayout.LayoutParams(0, dp(43), 1f).apply {
                         leftMargin = dp(8)
                     }
@@ -587,13 +559,11 @@ private fun buildWelcomeCard() {
             background = rounded(0xFF3A2D1D.toInt(), 14)
         }
 
-        warning.addView(
-            label("IMPORTANT", 10f, orange, true)
-        )
+        warning.addView(label("IMPORTANT RECOVERY NOTICE", 10f, orange, true))
 
         warning.addView(
             label(
-                "Android encryption and flash storage cleanup can make permanently deleted internal files unrecoverable. A scan result is a candidate, not proof that a file can be restored.",
+                "This app currently scans Android-exposed Trash items and readable disk images. It cannot guarantee recovery of permanently deleted internal files. Android encryption and flash storage cleanup may make them inaccessible.",
                 10f,
                 0xFFE9D7B8.toInt(),
                 false
@@ -626,12 +596,7 @@ private fun buildWelcomeCard() {
         )
 
         content.addView(
-            label(
-                "PhoneRescue • Built for honest recovery.",
-                10f,
-                muted,
-                false
-            ).apply {
+            label("ReclaimX • Built for honest recovery.", 10f, muted, false).apply {
                 gravity = Gravity.CENTER
                 setPadding(0, dp(20), 0, 0)
             }
@@ -799,7 +764,7 @@ private fun buildWelcomeCard() {
                     }
 
                     resultCount.text =
-                        "${items.size} trashed media candidates found"
+                        "${items.size} Android Trash items found"
 
                     selectedFilter = "All"
                     renderResults()
@@ -814,139 +779,135 @@ private fun buildWelcomeCard() {
         }
     }
 
-   
-private fun previewTrashedItem(item: RecoveryItem) {
-    val uri = item.uri ?: run {
-        Toast.makeText(
-            this,
-            "File location unavailable.",
-            Toast.LENGTH_LONG
-        ).show()
-        return
-    }
+    private fun previewTrashedItem(item: RecoveryItem) {
+        val uri = item.uri ?: run {
+            Toast.makeText(
+                this,
+                "File location unavailable.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
 
-    if (item.kind.startsWith("image/", true)) {
-        status.text = "Loading photo preview..."
+        if (item.kind.startsWith("image/", true)) {
+            status.text = "Loading photo preview..."
 
-        executor.execute {
-            try {
-                val bounds = BitmapFactory.Options().apply {
-                    inJustDecodeBounds = true
-                }
-
-                contentResolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it, null, bounds)
-                } ?: throw Exception("File cannot be read")
-
-                val options = BitmapFactory.Options().apply {
-                    inSampleSize = calculateSampleSize(
-                        bounds.outWidth,
-                        bounds.outHeight,
-                        1400,
-                        1400
-                    )
-                }
-
-                val bitmap = contentResolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it, null, options)
-                } ?: throw Exception("Could not decode image")
-
-                runOnUiThread {
-                    val image = ImageView(this).apply {
-                        setImageBitmap(bitmap)
-                        adjustViewBounds = true
-                        scaleType = ImageView.ScaleType.FIT_CENTER
-                        setBackgroundColor(Color.BLACK)
+            executor.execute {
+                try {
+                    val bounds = BitmapFactory.Options().apply {
+                        inJustDecodeBounds = true
                     }
 
-                    val container = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(dp(8), dp(8), dp(8), dp(8))
-                        addView(
-                            image,
-                            LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                dp(420)
-                            )
+                    contentResolver.openInputStream(uri)?.use {
+                        BitmapFactory.decodeStream(it, null, bounds)
+                    } ?: throw Exception("File cannot be read")
+
+                    val options = BitmapFactory.Options().apply {
+                        inSampleSize = calculateSampleSize(
+                            bounds.outWidth,
+                            bounds.outHeight,
+                            1400,
+                            1400
                         )
                     }
 
-                    AlertDialog.Builder(this)
-                        .setTitle(item.name)
-                        .setView(container)
-                        .setPositiveButton("Close", null)
-                        .show()
+                    val bitmap = contentResolver.openInputStream(uri)?.use {
+                        BitmapFactory.decodeStream(it, null, options)
+                    } ?: throw Exception("Could not decode image")
 
-                    status.text = "Photo preview loaded."
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    status.text = "Photo cannot be read."
-                    Toast.makeText(
-                        this,
-                        "Restore the file first if it is still in Trash.",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    runOnUiThread {
+                        val image = ImageView(this).apply {
+                            setImageBitmap(bitmap)
+                            adjustViewBounds = true
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            setBackgroundColor(Color.BLACK)
+                        }
+
+                        val container = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(8), dp(8), dp(8), dp(8))
+                            addView(
+                                image,
+                                LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    dp(420)
+                                )
+                            )
+                        }
+
+                        AlertDialog.Builder(this)
+                            .setTitle(item.name)
+                            .setView(container)
+                            .setPositiveButton("Close", null)
+                            .show()
+
+                        status.text = "Photo preview loaded."
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        status.text = "Photo cannot be read."
+                        Toast.makeText(
+                            this,
+                            "Restore the file first if it is still in Trash.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
             }
+
+            return
         }
 
-        return
+        try {
+            val extension = item.name.substringAfterLast(".", "")
+            val mime = if (item.kind.contains("/")) {
+                item.kind
+            } else {
+                MimeTypeMap.getSingleton()
+                    .getMimeTypeFromExtension(extension)
+                    ?: "*/*"
+            }
+
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+
+            startActivity(Intent.createChooser(intent, "Open file"))
+        } catch (e: Exception) {
+            Toast.makeText(
+                this,
+                "No compatible application found. Restore the file first.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
-    // Other file types use an external compatible application.
-    try {
-        val extension = item.name.substringAfterLast(
-            ".",
-            ""
-        )
+    private fun calculateSampleSize(
+        width: Int,
+        height: Int,
+        maxWidth: Int,
+        maxHeight: Int
+    ): Int {
+        var sample = 1
 
-        val mime = if (item.kind.contains("/")) {
-            item.kind
-        } else {
-            MimeTypeMap.getSingleton()
-                .getMimeTypeFromExtension(extension)
-                ?: "*/*"
+        while (
+            width / (sample * 2) >= maxWidth &&
+            height / (sample * 2) >= maxHeight
+        ) {
+            sample *= 2
         }
 
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mime)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-
-        startActivity(Intent.createChooser(intent, "Open file"))
-    } catch (e: Exception) {
-        Toast.makeText(
-            this,
-            "No compatible application found. Restore the file first.",
-            Toast.LENGTH_LONG
-        ).show()
+        return sample
     }
-}
-
-private fun calculateSampleSize(
-    width: Int,
-    height: Int,
-    maxWidth: Int,
-    maxHeight: Int
-): Int {
-    var sample = 1
-
-    while (
-        width / (sample * 2) >= maxWidth &&
-        height / (sample * 2) >= maxHeight
-    ) {
-        sample *= 2
-    }
-
-    return sample
-}
 
     private fun restoreTrashedItem(item: RecoveryItem) {
-        val uri = item.uri
-
-        if (uri == null) {
-            Toast.makeText(this, "File location unavailable.", Toast.LENGTH_LONG).show()
+        val uri = item.uri ?: run {
+            Toast.makeText(
+                this,
+                "File location unavailable.",
+                Toast.LENGTH_LONG
+            ).show()
             return
         }
 
@@ -990,7 +951,9 @@ private fun calculateSampleSize(
                     getExternalFilesDir(null),
                     "PhoneRescueRecovered/${item.name}"
                 )
-            } else null
+            } else {
+                null
+            }
         }.filter { it.exists() }
 
         if (files.isEmpty()) {
@@ -1028,6 +991,7 @@ private fun calculateSampleSize(
                     "Restore approved. Refreshing...",
                     Toast.LENGTH_LONG
                 ).show()
+
                 startDeletedMediaScan()
             } else {
                 Toast.makeText(
@@ -1068,7 +1032,9 @@ private fun calculateSampleSize(
                 try {
                     contentResolver.openOutputStream(destination).use { output ->
                         file.inputStream().use { input ->
-                            if (output != null) input.copyTo(output)
+                            if (output != null) {
+                                input.copyTo(output)
+                            }
                         }
                     }
 
@@ -1081,12 +1047,10 @@ private fun calculateSampleSize(
     }
 
     private fun runCarver(uri: Uri) {
-        runOnUiThread {
-            status.text = "Scanning SD-card image..."
-            resultCount.text = "Scanning..."
-            progress.visibility = View.VISIBLE
-            resultsList.removeAllViews()
-        }
+        status.text = "Scanning selected disk image..."
+        resultCount.text = "Scanning..."
+        progress.visibility = View.VISIBLE
+        resultsList.removeAllViews()
 
         executor.execute {
             try {
@@ -1108,7 +1072,7 @@ private fun calculateSampleSize(
 
                 runOnUiThread {
                     progress.visibility = View.GONE
-                    status.text = "SD-card scan finished. Review candidates."
+                    status.text = "Disk image scan finished. Review candidates."
                     resultCount.text = "${items.size} candidate files found"
                     selectedFilter = "All"
                     renderResults()
